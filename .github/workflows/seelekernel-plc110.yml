@@ -95,13 +95,107 @@ jobs:
         working-directory: ${{ github.workspace }}/sources/modules/kernel
         env:
           BUILD_CONFIG: kernel_device_modules-6.6/build.config.mtk_kernel_device_modules
+          DEFCONFIG: gki_defconfig
           HERMETIC_TOOLCHAIN: "0"
           LLVM: "1"
         run: |
           set -euo pipefail
           test -f build/build.sh
           test -f "$KERNEL_SOURCE/Makefile"
-          grep -q '^VERSION = 6$' "$KERNEL_SOURCE/Makefile"
+          test -f "$KERNEL_SOURCE/arch/arm64/configs/$DEFCONFIG"
+          grep -q '^VERSION = 6
+          grep -q '^PATCHLEVEL = 6$' "$KERNEL_SOURCE/Makefile"
+          grep -q '^SUBLEVEL = 89$' "$KERNEL_SOURCE/Makefile"
+
+          ./build/build.sh -j"$(nproc)"
+
+          dist_dir="$PWD/out/android15-6.6/dist"
+          if [ ! -s "$dist_dir/Image" ]; then
+            echo "Expected kernel Image missing from $dist_dir" >&2
+            find "$PWD/out" -maxdepth 5 -type f -name Image -print || true
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          install -m 0644 "$dist_dir/Image" "$GITHUB_WORKSPACE/output/Image"
+          mkdir -p "$GITHUB_WORKSPACE/output/dist"
+          cp -a "$dist_dir/." "$GITHUB_WORKSPACE/output/dist/"
+          sha256sum "$GITHUB_WORKSPACE/output/Image" | tee "$GITHUB_WORKSPACE/output/Image.sha256"
+          file "$GITHUB_WORKSPACE/output/Image"
+
+      - name: Prepare device-guarded AnyKernel3 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ak3="$GITHUB_WORKSPACE/output/AnyKernel3"
+          git clone https://github.com/osm0sis/AnyKernel3.git "$ak3"
+          git -C "$ak3" checkout --detach 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+
+          cat > "$ak3/anykernel.sh" <<'AK3'
+          ### SeeleKernel AnyKernel3 installer - OnePlus Ace 5 Ultra
+          properties() { '
+          kernel.string=SeeleKernel for OnePlus Ace 5 Ultra (PLC110)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=OP60EDL1
+          device.name2=PLC110
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; }
+
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          kernel_version=$(awk '{print $3}' /proc/version)
+          case "$kernel_version" in
+            6.6.89*) ;;
+            *) abort "This ZIP requires the OnePlus MT6991 6.6.89 kernel family." ;;
+          esac
+
+          split_boot
+          flash_boot
+
+          ui_print " "
+          ui_print "SeeleKernel - OnePlus Ace 5 Ultra"
+          ui_print "PLC110 / OP60EDL1 - MT6991"
+          ui_print "Android 15 / Linux 6.6.89"
+          ui_print " "
+          AK3
+
+          install -m 0644 "$GITHUB_WORKSPACE/output/Image" "$ak3/Image"
+          rm -rf "$ak3/.git"
+          (
+            cd "$ak3"
+            zip -qr "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip" .
+          )
+
+          unzip -t "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip"
+          unzip -p "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip" Image | sha256sum
+          sha256sum "$GITHUB_WORKSPACE/output/Image"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeeleKernel-PLC110-MT6991-A15-6.6.89
+          path: |
+            output/Image
+            output/Image.sha256
+            output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip
+            output/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+ "$KERNEL_SOURCE/Makefile"
           grep -q '^PATCHLEVEL = 6$' "$KERNEL_SOURCE/Makefile"
           grep -q '^SUBLEVEL = 89$' "$KERNEL_SOURCE/Makefile"
 
