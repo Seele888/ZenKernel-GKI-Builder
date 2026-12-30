@@ -92,6 +92,17 @@ jobs:
           grep -q '^PATCHLEVEL = 6$' "$KERNEL_SOURCE/Makefile"
           grep -q '^SUBLEVEL = 89$' "$KERNEL_SOURCE/Makefile"
 
+          # This published MT6991 modules snapshot references an optional Oplus VOW
+          # monitor Kconfig that is not present anywhere in the pinned source tree.
+          # Provide an empty Kconfig only for that absent optional menu fragment;
+          # do not fabricate driver code or enable the feature.
+          vow_monitor_kconfig="$MODULE_SOURCE/kernel/kernel_device_modules-6.6/drivers/soc/oplus/oplus_vow_monitor/Kconfig"
+          if [ ! -f "$vow_monitor_kconfig" ]; then
+            mkdir -p "$(dirname "$vow_monitor_kconfig")"
+            printf '%s\\n' '# Optional Oplus VOW monitor is not included in the pinned public source snapshot.' > "$vow_monitor_kconfig"
+            echo "::warning::Optional Oplus VOW monitor Kconfig is absent from the pinned source; using an empty Kconfig fragment."
+          fi
+
           ./build/build.sh -j"$(nproc)"
 
           dist_dir="$PWD/out/android15-6.6/dist"
