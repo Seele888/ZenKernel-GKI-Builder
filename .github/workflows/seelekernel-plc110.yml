@@ -103,6 +103,18 @@ jobs:
             echo "::warning::Optional Oplus VOW monitor Kconfig is absent from the pinned source; using an empty Kconfig fragment."
           fi
 
+          # The pinned public modules snapshot contains a dangling fingerprint symlink:
+          # drivers/input/fingerprint -> vendor/oplus/secure/biometrics/fingerprints/bsp/non_uff_drivers
+          # The actual non-UFF driver tree in this snapshot is bsp/drivers.
+          fingerprint_link="$MODULE_SOURCE/kernel/kernel_device_modules-6.6/drivers/input/fingerprint"
+          fingerprint_target="$MODULE_SOURCE/vendor/oplus/secure/biometrics/fingerprints/bsp/drivers"
+          if [ -L "$fingerprint_link" ] && [ ! -e "$fingerprint_link" ]; then
+            test -s "$fingerprint_target/Kconfig"
+            rm "$fingerprint_link"
+            ln -s ../../../../vendor/oplus/secure/biometrics/fingerprints/bsp/drivers "$fingerprint_link"
+            echo "::warning::Repaired dangling upstream fingerprint driver symlink to the checked-in bsp/drivers tree."
+          fi
+
           ./build/build.sh -j"$(nproc)"
 
           dist_dir="$PWD/out/android15-6.6/dist"
