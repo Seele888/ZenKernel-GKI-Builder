@@ -28,6 +28,22 @@ jobs:
             pahole python3 python-is-python3 rsync unzip zip zstd \
             lz4 dwarves
 
+      - name: Install the pinned Android Clang toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain_root="$GITHUB_WORKSPACE/sources/modules/kernel/prebuilts/clang/host/linux-x86"
+          mkdir -p "$(dirname "$toolchain_root")"
+          git clone --depth=1 --filter=blob:none --sparse --branch android-15.0.0_r3 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86.git \
+            "$toolchain_root"
+          git -C "$toolchain_root" sparse-checkout set clang-r510928
+          clang_bin="$toolchain_root/clang-r510928/bin"
+          test -x "$clang_bin/clang"
+          test -x "$clang_bin/ld.lld"
+          "$clang_bin/clang" --version
+          echo "$clang_bin" >> "$GITHUB_PATH"
+
       - name: Fetch pinned OnePlus kernel and MTK modules sources
         shell: bash
         run: |
