@@ -115,6 +115,20 @@ jobs:
             echo "::warning::Repaired dangling upstream fingerprint driver symlink to the checked-in bsp/drivers tree."
           fi
 
+          # MTK build.sh prepends its bundled build-tools directory to PATH.
+          # That snapshot's tar lacks GNU tar's --sort option required by kernel/kheaders_data.tar.xz.
+          # Put a GNU tar shim in that highest-priority directory so Kbuild uses the host GNU tar.
+          sudo apt-get install -y --no-install-recommends tar
+          /usr/bin/tar --version | head -n 1 | grep -q 'GNU tar'
+          bundled_tools="$PWD/prebuilts/build-tools/linux-x86/bin"
+          mkdir -p "$bundled_tools"
+          cat > "$bundled_tools/tar" <<'TAR_SHIM'
+          #!/usr/bin/env bash
+          exec /usr/bin/tar "$@"
+          TAR_SHIM
+          chmod 0755 "$bundled_tools/tar"
+          "$bundled_tools/tar" --version | head -n 1
+
           ./build/build.sh -j"$(nproc)"
 
           dist_dir="$PWD/out/android15-6.6/dist"
