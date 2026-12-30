@@ -99,6 +99,7 @@ jobs:
           fi
           mkdir -p "$GITHUB_WORKSPACE/output"
           install -m 0644 "$dist_dir/Image" "$GITHUB_WORKSPACE/output/Image"
+          mkdir -p "$GITHUB_WORKSPACE/output/dist"
           cp -a "$dist_dir/." "$GITHUB_WORKSPACE/output/dist/"
           sha256sum "$GITHUB_WORKSPACE/output/Image" | tee "$GITHUB_WORKSPACE/output/Image.sha256"
           file "$GITHUB_WORKSPACE/output/Image"
