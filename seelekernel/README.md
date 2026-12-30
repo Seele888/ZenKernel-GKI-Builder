@@ -22,11 +22,12 @@ Run **Actions → SeeleKernel - OnePlus Ace 5 Ultra (PLC110) → Run workflow**.
 
 The workflow:
 1. Checks out the two official source repositories at pinned commits.
-2. Applies reviewed patches from `seelekernel/patches/*.patch`, if present.
-3. Installs the Android Clang `r510928` prebuilt required by the pinned kernel config, then uses OnePlus's MTK device-module build configuration.
-4. Builds the kernel and external device modules.
-5. Checks that the output is Linux 6.6.89 and packages the Image with a device-guarded AnyKernel3 installer.
-6. Uploads the Image, checksum, distribution files and AK3 ZIP as workflow artifacts.
+2. Installs the Android Clang `r510928` prebuilt required by the pinned kernel config.
+3. Applies reviewed patches from `seelekernel/patches/*.patch`, if present.
+4. Uses OnePlus's MTK device-module build configuration with the explicit `gki_defconfig` baseline.
+5. Builds the kernel and external device modules.
+6. Checks that the output is Linux 6.6.89 and packages the Image with a device-guarded AnyKernel3 installer.
+7. Uploads the Image, checksum, distribution files and AK3 ZIP as workflow artifacts.
 
 ## Driver integration
 
