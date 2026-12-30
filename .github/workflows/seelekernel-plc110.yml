@@ -1,0 +1,160 @@
+name: SeeleKernel - OnePlus Ace 5 Ultra (PLC110)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seelekernel-plc110
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build MT6991 6.6.89 and package AK3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential clang cpio device-tree-compiler \
+            flex git libelf-dev libncurses-dev libssl-dev lld llvm \
+            pahole python3 python-is-python3 rsync unzip zip zstd lz4 dwarves
+
+      - name: Fetch pinned OnePlus kernel and MTK modules sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/sources"
+          git clone --filter=blob:none --no-checkout https://github.com/OnePlusOSS/android_kernel_oneplus_mt6991.git "$GITHUB_WORKSPACE/sources/kernel"
+          git -C "$GITHUB_WORKSPACE/sources/kernel" fetch --depth=1 origin dfafb3d50681153837aa4dabcd5b647afc990f07
+          git -C "$GITHUB_WORKSPACE/sources/kernel" checkout --detach FETCH_HEAD
+
+          git clone --filter=blob:none --no-checkout https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_mt6991.git "$GITHUB_WORKSPACE/sources/modules"
+          git -C "$GITHUB_WORKSPACE/sources/modules" fetch --depth=1 origin 76d6e1e5b8deb0bcd00355d7a9e68638a501d8bc
+          git -C "$GITHUB_WORKSPACE/sources/modules" checkout --detach FETCH_HEAD
+
+          test "$(git -C "$GITHUB_WORKSPACE/sources/kernel" rev-parse HEAD)" = "dfafb3d50681153837aa4dabcd5b647afc990f07"
+          test "$(git -C "$GITHUB_WORKSPACE/sources/modules" rev-parse HEAD)" = "76d6e1e5b8deb0bcd00355d7a9e68638a501d8bc"
+
+          mv "$GITHUB_WORKSPACE/sources/kernel" "$GITHUB_WORKSPACE/sources/modules/kernel-6.6"
+          echo "KERNEL_SOURCE=$GITHUB_WORKSPACE/sources/modules/kernel-6.6" >> "$GITHUB_ENV"
+          echo "MODULE_SOURCE=$GITHUB_WORKSPACE/sources/modules" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Android Clang toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain_root="$GITHUB_WORKSPACE/sources/modules/kernel/prebuilts/clang/host/linux-x86"
+          mkdir -p "$(dirname "$toolchain_root")"
+          git clone --depth=1 --filter=blob:none --sparse --branch android-15.0.0_r3 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86.git "$toolchain_root"
+          git -C "$toolchain_root" sparse-checkout set clang-r510928
+          clang_bin="$toolchain_root/clang-r510928/bin"
+          test -x "$clang_bin/clang"
+          test -x "$clang_bin/ld.lld"
+          "$clang_bin/clang" --version
+          echo "$clang_bin" >> "$GITHUB_PATH"
+
+      - name: Apply optional reviewed driver patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_dir="$GITHUB_WORKSPACE/seelekernel/patches"
+          if [ -d "$patch_dir" ]; then
+            while IFS= read -r -d '' patch_file; do
+              git -C "$KERNEL_SOURCE" apply --check "$patch_file"
+              git -C "$KERNEL_SOURCE" apply "$patch_file"
+            done < <(find "$patch_dir" -maxdepth 1 -type f -name '*.patch' -print0 | sort -z)
+          fi
+
+      - name: Build official MT6991 kernel and device modules
+        shell: bash
+        working-directory: sources/modules/kernel-6.6
+        env:
+          BUILD_CONFIG: kernel_device_modules-6.6/build.config.mtk_kernel_device_modules
+          DEFCONFIG: gki_defconfig
+          HERMETIC_TOOLCHAIN: "0"
+          LLVM: "1"
+        run: |
+          set -euo pipefail
+          test -f build/build.sh
+          test -f "$KERNEL_SOURCE/Makefile"
+          test -f "$KERNEL_SOURCE/arch/arm64/configs/$DEFCONFIG"
+          grep -q '^VERSION = 6$' "$KERNEL_SOURCE/Makefile"
+          grep -q '^PATCHLEVEL = 6$' "$KERNEL_SOURCE/Makefile"
+          grep -q '^SUBLEVEL = 89$' "$KERNEL_SOURCE/Makefile"
+
+          ./build/build.sh -j"$(nproc)"
+
+          dist_dir="$PWD/out/android15-6.6/dist"
+          test -s "$dist_dir/Image"
+          mkdir -p "$GITHUB_WORKSPACE/output/dist"
+          install -m 0644 "$dist_dir/Image" "$GITHUB_WORKSPACE/output/Image"
+          cp -a "$dist_dir/." "$GITHUB_WORKSPACE/output/dist/"
+          sha256sum "$GITHUB_WORKSPACE/output/Image" | tee "$GITHUB_WORKSPACE/output/Image.sha256"
+          file "$GITHUB_WORKSPACE/output/Image"
+
+      - name: Prepare device-guarded AnyKernel3 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ak3="$GITHUB_WORKSPACE/output/AnyKernel3"
+          git clone https://github.com/osm0sis/AnyKernel3.git "$ak3"
+          git -C "$ak3" checkout --detach 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+
+          cat > "$ak3/anykernel.sh" <<'AK3'
+          ### SeeleKernel AnyKernel3 installer - OnePlus Ace 5 Ultra
+          properties() { '
+          kernel.string=SeeleKernel for OnePlus Ace 5 Ultra (PLC110)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=OP60EDL1
+          device.name2=PLC110
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; }
+
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+          split_boot
+          flash_boot
+          ui_print "SeeleKernel - OnePlus Ace 5 Ultra (PLC110)"
+          ui_print "MT6991 / Android 15 / Linux 6.6.89"
+          AK3
+
+          install -m 0644 "$GITHUB_WORKSPACE/output/Image" "$ak3/Image"
+          rm -rf "$ak3/.git"
+          (cd "$ak3" && zip -qr "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip" .)
+          unzip -t "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip"
+          unzip -p "$GITHUB_WORKSPACE/output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip" Image | sha256sum
+          sha256sum "$GITHUB_WORKSPACE/output/Image"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SeeleKernel-PLC110-MT6991-A15-6.6.89
+          path: |
+            output/Image
+            output/Image.sha256
+            output/SeeleKernel-PLC110-MT6991-A15-6.6.89-AK3.zip
+            output/dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
